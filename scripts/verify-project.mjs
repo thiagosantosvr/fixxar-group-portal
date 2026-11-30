@@ -70,7 +70,10 @@ const requirements = [
   ["dump SQL detecta gravações incompletas", api.includes("function writeAll") && api.includes("writeAll($sql,") && !api.includes("fwrite($sql,")],
   ["manifesto registra tamanho e SHA-256 do SQL", api.includes("'bytes' => $dumpBytes") && api.includes("'sha256' => $dumpSha256")],
   ["ZIP reabre com verificação de consistência", api.includes("ZipArchive::CHECKCONS")],
-  ["SQL dentro do ZIP é lido e conferido por SHA-256", api.includes("getStream('database/fixxar-group.sql')") && api.includes("hash_update($hashContext, $chunk)") && api.includes("hash_equals($dumpSha256, $verifiedDumpSha256)")],
+  ["SQL dentro do ZIP é lido e conferido por SHA-256", api.includes("hashZipEntry($verification, 'database/fixxar-group.sql')") && api.includes("hash_equals($dumpSha256, $verifiedDump['sha256'])")],
+  ["manifesto registra hashes individuais de arquivos e mídia", api.includes("'files' => $fileEntries") && api.includes("hash_file('sha256', $absolute)")],
+  ["cada arquivo do portal e mídia é relido do ZIP e conferido", api.includes("foreach ($fileEntries as $index => $expectedFile)") && api.includes("hashZipEntry($verification, $expectedFile['path'])") && api.includes("hash_equals($expectedFile['sha256'], $verifiedFile['sha256'])")],
+  ["função de hash lê entradas ZIP em blocos", api.includes("function hashZipEntry") && api.includes("fread($stream, 1048576)")],
   ["universos em desenvolvimento sem URL publicada", developmentEntries.length === 5 && developmentEntries.every((entry) => !/\burl:/.test(entry))]
 ];
 
