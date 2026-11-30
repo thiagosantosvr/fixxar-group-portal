@@ -59,6 +59,25 @@ O botão **Backup completo (.ZIP)** está disponível para a conta proprietária
 
 **Segredos excluídos:** `server/config.php`, `server/instalar-admin.php`, sessões, tokens, logs e arquivos de backup anteriores. Guarde `server/config.php` separadamente em local seguro. O endpoint requer a extensão PHP `ZipArchive`, permissão de escrita no diretório temporário do PHP e espaço suficiente para o ZIP e o dump SQL. Após a transmissão, os temporários são apagados. Este recurso gera backup sob demanda; não substitui cópias externas periódicas nem garante backup de arquivos externos ao document root.
 
+
+## Conferência offline do ZIP de backup
+
+O utilitário `server/bin/verify-backup.php` faz uma pré-conferência local e somente de leitura do ZIP antes de qualquer restauração. Ele valida a estrutura do arquivo, a versão e os totais do manifesto, o tamanho e o SHA-256 do dump SQL, o tamanho e o SHA-256 de cada arquivo do portal e da mídia, os caminhos declarados e a ausência de entradas extras ou de arquivos sensíveis. As entradas são lidas em fluxo diretamente do ZIP; nada é extraído para o disco.
+
+Em um ambiente com PHP CLI 8.1+ e extensão `ZipArchive`, o comando de conferência é:
+
+```bash
+php server/bin/verify-backup.php /caminho/para/FIXXAR-GROUP-BACKUP.zip
+```
+
+O autoteste automatizado pode ser executado com:
+
+```bash
+php server/bin/verify-backup.php --self-test
+```
+
+O utilitário não se conecta ao MySQL, não executa SQL, não extrai arquivos, não modifica o ZIP e não altera o servidor. Uma validação aprovada confirma a integridade estrutural e os hashes do pacote, mas **não comprova que o banco será importado com sucesso nem substitui a restauração de homologação**. A importação deve ser feita separadamente, primeiro em um banco vazio de teste, por um responsável autorizado.
+
 ## Segurança aplicada
 
 - PDO com prepared statements e exceções.
