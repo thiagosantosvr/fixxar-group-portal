@@ -6,6 +6,7 @@ const data = readFileSync("src/data.ts", "utf8");
 const admin = readFileSync("src/Admin.tsx", "utf8");
 const adminApi = readFileSync("src/adminApi.ts", "utf8");
 const api = readFileSync("server/api/index.php", "utf8");
+const backupVerifier = readFileSync("server/bin/verify-backup.php", "utf8");
 
 const bootstrapChecks = [
   ["estado de carregamento explícito do bootstrap", /bootstrapState,setBootstrapState/.test(admin)],
@@ -65,8 +66,23 @@ const requirements = [
   ["cliente baixa ZIP autenticado com CSRF", adminApi.includes("downloadCompleteBackup") && adminApi.includes('X-CSRF-Token') && adminApi.includes('response.blob()')],
   ["API protege backup com owner e CSRF", api.includes("if ($path === '/admin/backup' && $method === 'POST')") && api.includes("requireRole($admin, ['owner']);") && api.includes("requireCsrf();")],
   ["backup inclui dump SQL e tabelas", api.includes("SHOW FULL TABLES") && api.includes("SHOW CREATE TABLE") && api.includes("database/fixxar-group.sql")],
+  ["backup exige que todas as tabelas usem InnoDB", api.includes("information_schema.TABLES") && api.includes("TABLE_TYPE = 'BASE TABLE'") && api.includes("$engineName !== 'INNODB'") && api.includes("Consistent backup requires InnoDB tables")],
+  ["validação InnoDB ocorre antes do snapshot transacional", api.indexOf("information_schema.TABLES") < api.indexOf("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ") && api.indexOf("$unsupportedEngines") < api.indexOf("$pdo->beginTransaction();")],
   ["backup inclui arquivos do site e mídia", api.includes("RecursiveDirectoryIterator") && api.includes("server/storage/media/")],
   ["backup exclui configuração e instalador", api.includes("server/config.php") && api.includes("server/instalar-admin.php") && api.includes("BACKUP-MANIFEST.json")],
+  ["dump SQL detecta gravações incompletas", api.includes("function writeAll") && api.includes("writeAll($sql,") && !api.includes("fwrite($sql,")],
+  ["manifesto registra tamanho e SHA-256 do SQL", api.includes("'bytes' => $dumpBytes") && api.includes("'sha256' => $dumpSha256")],
+  ["ZIP reabre com verificação de consistência", api.includes("ZipArchive::CHECKCONS")],
+  ["SQL dentro do ZIP é lido e conferido por SHA-256", api.includes("hashZipEntry($verification, 'database/fixxar-group.sql')") && api.includes("hash_equals($dumpSha256, $verifiedDump['sha256'])")],
+  ["manifesto registra hashes individuais de arquivos e mídia", api.includes("'files' => $fileEntries") && api.includes("hash_file('sha256', $absolute)")],
+  ["cada arquivo do portal e mídia é relido do ZIP e conferido", api.includes("foreach ($fileEntries as $index => $expectedFile)") && api.includes("hashZipEntry($verification, $expectedFile['path'])") && api.includes("hash_equals($expectedFile['sha256'], $verifiedFile['sha256'])")],
+  ["função de hash lê entradas ZIP em blocos", api.includes("function hashZipEntry") && api.includes("fread($stream, 1048576)")],
+  ["verificador de backup é restrito a PHP CLI", backupVerifier.includes("PHP_SAPI !== 'cli'")],
+  ["verificador abre ZIP com CHECKCONS e valida o manifesto", backupVerifier.includes("ZipArchive::CHECKCONS") && backupVerifier.includes("BACKUP-MANIFEST.json")],
+  ["verificador confere SHA-256 de SQL e arquivos", backupVerifier.includes("database/fixxar-group.sql") && backupVerifier.includes("hash_equals($file['sha256'], $digest['sha256'])")],
+  ["verificador rejeita caminhos sensíveis e entradas não declaradas", backupVerifier.includes("fxgValidateBackupPath") && backupVerifier.includes("entrada não declarada")],
+  ["verificador não conecta ao banco nem extrai arquivos", !backupVerifier.includes("new PDO") && !backupVerifier.includes("mysqli") && !backupVerifier.includes("extractTo")],
+  ["autoteste cobre ZIP válido, adulteração, entrada extra e caminho sensível declarado", backupVerifier.includes("fxgRunBackupVerifierSelfTest") && backupVerifier.includes("tamperingRejected") && backupVerifier.includes("extraRejected") && backupVerifier.includes("sensitiveRejected")],
   ["universos em desenvolvimento sem URL publicada", developmentEntries.length === 5 && developmentEntries.every((entry) => !/\burl:/.test(entry))]
 ];
 

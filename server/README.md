@@ -55,9 +55,28 @@ Não envie `config.php`, senhas, dumps de produção ou credenciais para o repos
 
 ## Backup completo pelo painel
 
-O botão **Backup completo (.ZIP)** está disponível para a conta proprietária. Ele chama `POST /api/admin/backup`, protegido por sessão, papel `owner` e token CSRF. O servidor gera um arquivo temporário fora da raiz pública com: dump SQL de todas as tabelas base e registros, arquivos do portal (exceto segredos/instalador/cache/logs/arquivos temporários) e conteúdo de `server/storage/media`. O ZIP contém `BACKUP-MANIFEST.json` e instruções de restauração. O dump deve ser importado primeiro em um banco vazio de homologação.
+O botão **Backup completo (.ZIP)** está disponível para a conta proprietária. Ele chama `POST /api/admin/backup`, protegido por sessão, papel `owner` e token CSRF. O servidor gera um arquivo temporário fora da raiz pública com: dump SQL de todas as tabelas base e registros, arquivos do portal (exceto segredos/instalador/cache/logs/arquivos temporários) e conteúdo de `server/storage/media`. O ZIP contém `BACKUP-MANIFEST.json` e instruções de restauração. O manifesto registra o tamanho e o SHA-256 do dump SQL e de cada arquivo incluído, inclusive a biblioteca de mídia. A API reabre o ZIP, percorre integralmente o SQL e cada arquivo dentro do pacote e confere todos os tamanhos e hashes antes de liberar o download. Antes de exportar, a API exige que todas as tabelas base do banco usem InnoDB; se encontrar outro mecanismo, interrompe o backup em vez de prometer um snapshot transacional inconsistente. O dump deve ser importado primeiro em um banco vazio de homologação.
 
 **Segredos excluídos:** `server/config.php`, `server/instalar-admin.php`, sessões, tokens, logs e arquivos de backup anteriores. Guarde `server/config.php` separadamente em local seguro. O endpoint requer a extensão PHP `ZipArchive`, permissão de escrita no diretório temporário do PHP e espaço suficiente para o ZIP e o dump SQL. Após a transmissão, os temporários são apagados. Este recurso gera backup sob demanda; não substitui cópias externas periódicas nem garante backup de arquivos externos ao document root.
+
+
+## Conferência offline do ZIP de backup
+
+O utilitário `server/bin/verify-backup.php` faz uma pré-conferência local e somente de leitura do ZIP antes de qualquer restauração. Ele valida a estrutura do arquivo, a versão e os totais do manifesto, o tamanho e o SHA-256 do dump SQL, o tamanho e o SHA-256 de cada arquivo do portal e da mídia, os caminhos declarados e a ausência de entradas extras ou de arquivos sensíveis. As entradas são lidas em fluxo diretamente do ZIP; nada é extraído para o disco.
+
+Em um ambiente com PHP CLI 8.1+ e extensão `ZipArchive`, o comando de conferência é:
+
+```bash
+php server/bin/verify-backup.php /caminho/para/FIXXAR-GROUP-BACKUP.zip
+```
+
+O autoteste automatizado pode ser executado com:
+
+```bash
+php server/bin/verify-backup.php --self-test
+```
+
+O utilitário não se conecta ao MySQL, não executa SQL, não extrai arquivos, não modifica o ZIP e não altera o servidor. Uma validação aprovada confirma a integridade estrutural e os hashes do pacote, mas **não comprova que o banco será importado com sucesso nem substitui a restauração de homologação**. A importação deve ser feita separadamente, primeiro em um banco vazio de teste, por um responsável autorizado.
 
 ## Segurança aplicada
 
