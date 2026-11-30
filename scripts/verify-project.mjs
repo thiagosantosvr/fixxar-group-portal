@@ -82,7 +82,7 @@ const requirements = [
   ["verificador confere SHA-256 de SQL e arquivos", backupVerifier.includes("database/fixxar-group.sql") && backupVerifier.includes("hash_equals($file['sha256'], $digest['sha256'])")],
   ["verificador rejeita caminhos sensíveis e entradas não declaradas", backupVerifier.includes("fxgValidateBackupPath") && backupVerifier.includes("entrada não declarada")],
   ["verificador não conecta ao banco nem extrai arquivos", !backupVerifier.includes("new PDO") && !backupVerifier.includes("mysqli") && !backupVerifier.includes("extractTo")],
-  ["autoteste cobre ZIP válido, arquivo adulterado e entrada extra", backupVerifier.includes("fxgRunBackupVerifierSelfTest") && backupVerifier.includes("tamperingRejected") && backupVerifier.includes("extraRejected")],
+  ["autoteste cobre ZIP válido, adulteração, entrada extra e caminho sensível declarado", backupVerifier.includes("fxgRunBackupVerifierSelfTest") && backupVerifier.includes("tamperingRejected") && backupVerifier.includes("extraRejected") && backupVerifier.includes("sensitiveRejected")],
   ["universos em desenvolvimento sem URL publicada", developmentEntries.length === 5 && developmentEntries.every((entry) => !/\burl:/.test(entry))]
 ];
 
