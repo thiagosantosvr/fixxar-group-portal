@@ -96,6 +96,28 @@ function writeAll($stream, string $content): void {
     }
 }
 
+function hashZipEntry(ZipArchive $archive, string $entryName): array {
+    $stream = $archive->getStream($entryName);
+    if (!is_resource($stream)) throw new RuntimeException('Backup ZIP entry cannot be read: ' . $entryName);
+
+    $hashContext = hash_init('sha256');
+    $byteCount = 0;
+    $readFailed = false;
+    while (!feof($stream)) {
+        $chunk = fread($stream, 1048576);
+        if ($chunk === false || ($chunk === '' && !feof($stream))) {
+            $readFailed = true;
+            break;
+        }
+        $byteCount += strlen($chunk);
+        hash_update($hashContext, $chunk);
+    }
+    $closed = fclose($stream);
+    if ($readFailed || !$closed) throw new RuntimeException('Backup ZIP entry integrity read failed: ' . $entryName);
+
+    return ['bytes' => $byteCount, 'sha256' => hash_final($hashContext)];
+}
+
 function jsonColumn(array $row, string $key): array {
     $decoded = json_decode((string)($row[$key] ?? ''), true);
     return is_array($decoded) ? $decoded : [];
@@ -329,6 +351,7 @@ try {
         $rowCount = 0;
         $fileCount = 0;
         $totalMediaBytes = 0;
+        $fileEntries = [];
         try {
             audit($pdo, $admin, 'backup.complete', 'system', gmdate('Y-m-d'));
             $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -392,9 +415,16 @@ try {
                 if (in_array('.git', $parts, true) || in_array('node_modules', $parts, true) || in_array('vendor', $parts, true)) continue;
                 if (str_starts_with($relative, 'server/storage/backups/') || str_starts_with($relative, 'server/storage/tmp/')) continue;
                 if (preg_match('/(^|\/)(?:\.env(?:\..*)?|.*\.log|.*\.zip)$/i', $relative)) continue;
-                if (!$zip->addFile($absolute, 'site/' . $relative)) throw new RuntimeException('Unable to add a site file to backup.');
+                $entryName = 'site/' . $relative;
+                $fileBytes = filesize($absolute);
+                $fileSha256 = hash_file('sha256', $absolute);
+                if ($fileBytes === false || $fileSha256 === false) {
+                    throw new RuntimeException('Unable to calculate site file integrity metadata: ' . $relative);
+                }
+                if (!$zip->addFile($absolute, $entryName)) throw new RuntimeException('Unable to add a site file to backup.');
+                $fileEntries[] = ['path' => $entryName, 'bytes' => $fileBytes, 'sha256' => $fileSha256];
                 $fileCount++;
-                if (str_starts_with($relative, 'server/storage/media/')) $totalMediaBytes += (int)$file->getSize();
+                if (str_starts_with($relative, 'server/storage/media/')) $totalMediaBytes += (int)$fileBytes;
             }
 
             $dumpBytes = filesize($sqlPath);
@@ -410,6 +440,7 @@ try {
                 'database' => ['tables' => $tableCount, 'rows' => $rowCount, 'dump' => 'database/fixxar-group.sql', 'bytes' => $dumpBytes, 'sha256' => $dumpSha256],
                 'site_files' => $fileCount,
                 'media_bytes' => $totalMediaBytes,
+                'files' => $fileEntries,
                 'excluded' => ['server/config.php (credentials and secrets)', 'server/instalar-admin.php (one-time installer)', 'server/diagnostico.php and server/teste-php.php (diagnostic scripts)', 'server/acesso-inicial.php (initial owner setup)', 'server/api/index_antigo.php (legacy API)', 'server/storage/owner-setup.lock (one-time setup marker)', 'sessions, temporary files, logs, caches and prior backup archives'],
                 'restore_note' => 'Restore into a separate empty database first. Reconfigure server/config.php manually from a secure copy; never overwrite production before validating the restored site.'
             ];
@@ -417,7 +448,7 @@ try {
             if (!is_string($manifestJson) || !$zip->addFromString('BACKUP-MANIFEST.json', $manifestJson)) {
                 throw new RuntimeException('Unable to add backup manifest.');
             }
-            $restoreReadme = "FIXXAR GROUP — BACKUP COMPLETO\n\nConteúdo: dump SQL de todas as tabelas, arquivos do portal e biblioteca de mídia.\n\nIntegridade: BACKUP-MANIFEST.json informa o tamanho e o SHA-256 do dump SQL; o servidor confere esses dados dentro do ZIP antes de liberar o download.\n\nIMPORTANTE: server/config.php não está incluído porque contém credenciais e segredos. Guarde uma cópia segura separadamente.\n\nRestauração: crie um banco vazio, importe database/fixxar-group.sql pelo phpMyAdmin, restaure os arquivos da pasta site/ e configure server/config.php com as credenciais corretas. Faça a restauração primeiro em homologação; não importe diretamente sobre produção.\n";
+            $restoreReadme = "FIXXAR GROUP — BACKUP COMPLETO\n\nConteúdo: dump SQL de todas as tabelas, arquivos do portal e biblioteca de mídia.\n\nIntegridade: BACKUP-MANIFEST.json informa o tamanho e o SHA-256 do dump SQL e de cada arquivo do portal/biblioteca de mídia. O servidor relê todas essas entradas dentro do ZIP e confere os hashes antes de liberar o download.\n\nIMPORTANTE: server/config.php não está incluído porque contém credenciais e segredos. Guarde uma cópia segura separadamente.\n\nRestauração: crie um banco vazio, importe database/fixxar-group.sql pelo phpMyAdmin, restaure os arquivos da pasta site/ e configure server/config.php com as credenciais corretas. Faça a restauração primeiro em homologação; não importe diretamente sobre produção.\n";
             if (!$zip->addFromString('RESTORE-README.txt', $restoreReadme)) {
                 throw new RuntimeException('Unable to add restore instructions.');
             }
@@ -442,23 +473,28 @@ try {
                     throw new RuntimeException('Backup manifest integrity metadata is invalid.');
                 }
 
-                $dumpStream = $verification->getStream('database/fixxar-group.sql');
-                if (!is_resource($dumpStream)) throw new RuntimeException('Database dump entry cannot be read.');
-                $hashContext = hash_init('sha256');
-                $verifiedDumpBytes = 0;
-                while (!feof($dumpStream)) {
-                    $chunk = fread($dumpStream, 1048576);
-                    if ($chunk === false || ($chunk === '' && !feof($dumpStream))) {
-                        fclose($dumpStream);
-                        throw new RuntimeException('Unable to verify database dump entry.');
-                    }
-                    $verifiedDumpBytes += strlen($chunk);
-                    hash_update($hashContext, $chunk);
-                }
-                if (!fclose($dumpStream)) throw new RuntimeException('Unable to close database dump verification stream.');
-                $verifiedDumpSha256 = hash_final($hashContext);
-                if ($verifiedDumpBytes !== (int)$dumpBytes || !hash_equals($dumpSha256, $verifiedDumpSha256)) {
+                $verifiedDump = hashZipEntry($verification, 'database/fixxar-group.sql');
+                if ($verifiedDump['bytes'] !== (int)$dumpBytes || !hash_equals($dumpSha256, $verifiedDump['sha256'])) {
                     throw new RuntimeException('Database dump ZIP content failed SHA-256 verification.');
+                }
+
+                $manifestFiles = $verifiedManifest['files'] ?? null;
+                if (!is_array($manifestFiles) || count($manifestFiles) !== count($fileEntries)) {
+                    throw new RuntimeException('Backup file manifest is incomplete.');
+                }
+                foreach ($fileEntries as $index => $expectedFile) {
+                    $manifestFile = $manifestFiles[$index] ?? null;
+                    if (!is_array($manifestFile) ||
+                        ($manifestFile['path'] ?? null) !== $expectedFile['path'] ||
+                        (int)($manifestFile['bytes'] ?? -1) !== (int)$expectedFile['bytes'] ||
+                        !hash_equals($expectedFile['sha256'], (string)($manifestFile['sha256'] ?? ''))) {
+                        throw new RuntimeException('Backup file manifest integrity metadata is invalid.');
+                    }
+                    $verifiedFile = hashZipEntry($verification, $expectedFile['path']);
+                    if ($verifiedFile['bytes'] !== (int)$expectedFile['bytes'] ||
+                        !hash_equals($expectedFile['sha256'], $verifiedFile['sha256'])) {
+                        throw new RuntimeException('Backup site file ZIP content failed SHA-256 verification: ' . $expectedFile['path']);
+                    }
                 }
                 if (!$verification->close()) throw new RuntimeException('Unable to close verified backup archive.');
             } catch (Throwable $verificationError) {
