@@ -6,6 +6,7 @@ const data = readFileSync("src/data.ts", "utf8");
 const admin = readFileSync("src/Admin.tsx", "utf8");
 const adminApi = readFileSync("src/adminApi.ts", "utf8");
 const api = readFileSync("server/api/index.php", "utf8");
+const backupVerifier = readFileSync("server/bin/verify-backup.php", "utf8");
 
 const bootstrapChecks = [
   ["estado de carregamento explícito do bootstrap", /bootstrapState,setBootstrapState/.test(admin)],
@@ -76,6 +77,12 @@ const requirements = [
   ["manifesto registra hashes individuais de arquivos e mídia", api.includes("'files' => $fileEntries") && api.includes("hash_file('sha256', $absolute)")],
   ["cada arquivo do portal e mídia é relido do ZIP e conferido", api.includes("foreach ($fileEntries as $index => $expectedFile)") && api.includes("hashZipEntry($verification, $expectedFile['path'])") && api.includes("hash_equals($expectedFile['sha256'], $verifiedFile['sha256'])")],
   ["função de hash lê entradas ZIP em blocos", api.includes("function hashZipEntry") && api.includes("fread($stream, 1048576)")],
+  ["verificador de backup é restrito a PHP CLI", backupVerifier.includes("PHP_SAPI !== 'cli'")],
+  ["verificador abre ZIP com CHECKCONS e valida o manifesto", backupVerifier.includes("ZipArchive::CHECKCONS") && backupVerifier.includes("BACKUP-MANIFEST.json")],
+  ["verificador confere SHA-256 de SQL e arquivos", backupVerifier.includes("database/fixxar-group.sql") && backupVerifier.includes("hash_equals($file['sha256'], $digest['sha256'])")],
+  ["verificador rejeita caminhos sensíveis e entradas não declaradas", backupVerifier.includes("fxgValidateBackupPath") && backupVerifier.includes("entrada não declarada")],
+  ["verificador não conecta ao banco nem extrai arquivos", !backupVerifier.includes("new PDO") && !backupVerifier.includes("mysqli") && !backupVerifier.includes("extractTo")],
+  ["autoteste cobre ZIP válido, arquivo adulterado e entrada extra", backupVerifier.includes("fxgRunBackupVerifierSelfTest") && backupVerifier.includes("tamperingRejected") && backupVerifier.includes("extraRejected")],
   ["universos em desenvolvimento sem URL publicada", developmentEntries.length === 5 && developmentEntries.every((entry) => !/\burl:/.test(entry))]
 ];
 
