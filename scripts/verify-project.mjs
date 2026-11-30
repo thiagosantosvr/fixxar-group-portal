@@ -65,6 +65,8 @@ const requirements = [
   ["cliente baixa ZIP autenticado com CSRF", adminApi.includes("downloadCompleteBackup") && adminApi.includes('X-CSRF-Token') && adminApi.includes('response.blob()')],
   ["API protege backup com owner e CSRF", api.includes("if ($path === '/admin/backup' && $method === 'POST')") && api.includes("requireRole($admin, ['owner']);") && api.includes("requireCsrf();")],
   ["backup inclui dump SQL e tabelas", api.includes("SHOW FULL TABLES") && api.includes("SHOW CREATE TABLE") && api.includes("database/fixxar-group.sql")],
+  ["backup exige que todas as tabelas usem InnoDB", api.includes("information_schema.TABLES") && api.includes("TABLE_TYPE = 'BASE TABLE'") && api.includes("$engineName !== 'INNODB'") && api.includes("Consistent backup requires InnoDB tables")],
+  ["validação InnoDB ocorre antes do snapshot transacional", api.indexOf("information_schema.TABLES") < api.indexOf("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ") && api.indexOf("$unsupportedEngines") < api.indexOf("$pdo->beginTransaction();")],
   ["backup inclui arquivos do site e mídia", api.includes("RecursiveDirectoryIterator") && api.includes("server/storage/media/")],
   ["backup exclui configuração e instalador", api.includes("server/config.php") && api.includes("server/instalar-admin.php") && api.includes("BACKUP-MANIFEST.json")],
   ["dump SQL detecta gravações incompletas", api.includes("function writeAll") && api.includes("writeAll($sql,") && !api.includes("fwrite($sql,")],
