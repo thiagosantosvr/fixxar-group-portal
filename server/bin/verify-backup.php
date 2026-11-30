@@ -365,7 +365,7 @@ function fxgRunBackupVerifierSelfTest(): void
 
         $extraPath = $directory . DIRECTORY_SEPARATOR . 'extra-entry.zip';
         fxgCreateBackupFixture($extraPath, $sql, $actualFiles, $manifestFiles, [
-            'site/server/config.php' => '<?php // synthetic secret placeholder',
+            'site/unlisted.txt' => 'not declared in manifest',
         ]);
         $extraRejected = false;
         try {
@@ -377,9 +377,34 @@ function fxgRunBackupVerifierSelfTest(): void
             fxgBackupFail('O teste detectou que uma entrada não declarada não foi rejeitada.');
         }
 
+        $sensitivePath = $directory . DIRECTORY_SEPARATOR . 'sensitive-path.zip';
+        $secretPlaceholder = '<?php // synthetic secret placeholder';
+        $sensitiveFiles = $manifestFiles;
+        $sensitiveFiles[] = [
+            'path' => 'site/server/config.php',
+            'bytes' => strlen($secretPlaceholder),
+            'sha256' => hash('sha256', $secretPlaceholder),
+        ];
+        $sensitiveActualFiles = $actualFiles;
+        $sensitiveActualFiles[] = [
+            'path' => 'site/server/config.php',
+            'content' => $secretPlaceholder,
+        ];
+        fxgCreateBackupFixture($sensitivePath, $sql, $sensitiveActualFiles, $sensitiveFiles);
+        $sensitiveRejected = false;
+        try {
+            fxgValidateBackupArchive($sensitivePath);
+        } catch (Throwable $expected) {
+            $sensitiveRejected = true;
+        }
+        if (!$sensitiveRejected) {
+            fxgBackupFail('O teste detectou que um caminho sensível declarado não foi rejeitado.');
+        }
+
         echo "✓ Backup ZIP válido aprovado.\n";
         echo "✓ Arquivo adulterado rejeitado.\n";
-        echo "✓ Entrada extra/sensível rejeitada.\n";
+        echo "✓ Entrada extra não declarada rejeitada.\n";
+        echo "✓ Caminho sensível declarado no manifesto rejeitado.\n";
         echo "Autoteste do verificador concluído.\n";
     } finally {
         foreach (glob($directory . DIRECTORY_SEPARATOR . '*') ?: [] as $item) {
