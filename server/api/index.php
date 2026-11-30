@@ -354,9 +354,22 @@ try {
         $fileEntries = [];
         try {
             audit($pdo, $admin, 'backup.complete', 'system', gmdate('Y-m-d'));
+            $engineRows = $pdo->query("SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'")->fetchAll(PDO::FETCH_ASSOC);
+            if (!$engineRows) throw new RuntimeException('The selected database contains no base tables.');
+            $unsupportedEngines = [];
+            foreach ($engineRows as $engineRow) {
+                $engineName = strtoupper((string)($engineRow['ENGINE'] ?? ''));
+                if ($engineName !== 'INNODB') {
+                    $unsupportedEngines[] = (string)($engineRow['TABLE_NAME'] ?? 'unknown');
+                }
+            }
+            if ($unsupportedEngines) {
+                throw new RuntimeException('Consistent backup requires InnoDB tables; unsupported tables: ' . implode(', ', $unsupportedEngines));
+            }
+
             $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             $pdo->beginTransaction();
-            writeAll($sql, "-- FIXXAR GROUP complete database backup\n-- Generated: " . gmdate('c') . "\n-- Import into an empty database; review before restoring over existing data.\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
+            writeAll($sql, "-- FIXXAR GROUP complete database backup\n-- Generated: " . gmdate('c') . "\n-- Transactional snapshot: all base tables verified as InnoDB.\n-- Import into an empty database; review before restoring over existing data.\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
             $tableRows = $pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
             foreach ($tableRows as $tableInfo) {
                 $tableName = (string)($tableInfo[0] ?? '');
